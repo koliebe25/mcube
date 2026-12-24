@@ -1,7 +1,7 @@
 // 실행: node test/maze.test.js   (미로가 모두 이어지는지, 공이 벽을 뚫지 않고 끝까지 갈 수 있는지 확인)
 require('../js/geometry.js'); require('../js/maze.js'); const G = globalThis.Geo, { Maze, Ball, axis } = globalThis.MazeKit, assert = require('assert');
-for (const n of [2, 3, 4, 5]) for (let seed = 1; seed <= 25; seed++) {
-  const m = new Maze(n, seed); assert.strictEqual(m.stars.length, 3); assert(!m.stars.includes(m.goal) && !m.stars.includes(m.start));
+for (const carved of [false, true]) for (const n of [2, 3, 4, 5]) for (let seed = 1; seed <= 25; seed++) {
+  const m = new Maze(n, seed, carved); assert.strictEqual(m.stars.length, 3); assert(!m.stars.includes(m.goal) && !m.stars.includes(m.start));
   m.nb.forEach((a, c) => a.forEach((o, d) => { const b = m.nb[o].indexOf(c); assert(b >= 0, 'neighbor symmetric'); assert.strictEqual(m.open[c][d], m.open[o][b]); }));
   assert(m.dist(m.start).every(x => x >= 0), 'connected');
   // 큐브를 돌려 가며 실제로 공을 굴려 별과 도착점까지 간다
@@ -16,7 +16,7 @@ for (const n of [2, 3, 4, 5]) for (let seed = 1; seed <= 25; seed++) {
       assert(t < 400, `stuck n=${n} seed=${seed}`);
     } }
   // 마구 흔들어도 벽을 뚫지 않는다
-  for (let k = 0; k < 1500; k++) { b.step(G.expSO3([Math.sin(k / 9) * 3, Math.cos(k / 13) * 3, Math.sin(k / 7) * 3]), 1 / 30 * (1 + k % 3)); const now = b.cell; assert(isFinite(b.x) && Math.max(Math.abs(b.x), Math.abs(b.y)) <= 0.5001); if (now !== prev) prev = now; }
+  for (let k = 0; k < 1500; k++) { b.step(G.expSO3([Math.sin(k / 9) * 3, Math.cos(k / 13) * 3, Math.sin(k / 7) * 3]), 1 / 30 * (1 + k % 3)); const now = b.cell; assert(isFinite(b.x) && Math.max(Math.abs(b.x), Math.abs(b.y)) <= m.size.H + 1e-4); if (now !== prev) prev = now; }
 }
 for (const [n, s] of [[2, 1], [3, 2], [3, 3], [4, 4], [4, 5], [5, 6]]) console.log('n', n, 'path', new Maze(n, s).length);
 console.log('PASS');

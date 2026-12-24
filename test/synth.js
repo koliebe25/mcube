@@ -11,8 +11,13 @@ function texture(cv, seed) {
   cv.rectangle(m, new cv.Point(4, 4), new cv.Point(T - 4, T - 4), new cv.Scalar(170), 6);
   return m;
 }
+// 실제 큐브 무늬 파일(data/cube-faces.json, 저장소에는 없음)이 있으면 그것을, 없으면 그린 무늬를 쓴다
+function loadFaces(cv) {
+  try { const d = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../data/cube-faces.json'))); return { S: 224, faces: d.faces.map(f => new Uint8Array(Buffer.from(f, 'base64'))) }; } catch { /* 아래에서 만든다 */ }
+  return { S: 224, faces: [1, 2, 3, 4, 5, 6].map(s => { const t = texture(cv, s), o = new cv.Mat(); cv.resize(t, o, new cv.Size(224, 224), 0, 0, cv.INTER_AREA); const p = new Uint8Array(o.data); t.delete(); o.delete(); return p; }) };
+}
 function makeScene(cv, w, h, fRatio, opt = {}) {
-  const G = globalThis.Geo, f = fRatio * Math.max(w, h), tex = [1, 2, 3, 4, 5, 6].map(s => texture(cv, s)), r = rng(42);
+  const G = globalThis.Geo, f = fRatio * Math.max(w, h), tex = loadFaces(cv).faces.map(p => { const a = cv.matFromArray(224, 224, cv.CV_8UC1, p), b = new cv.Mat(); cv.resize(a, b, new cv.Size(T, T), 0, 0, cv.INTER_CUBIC); b.convertTo(b, -1, 0.62, 30); a.delete(); return b; }), r = rng(42);
   const bg = new cv.Mat(h, w, cv.CV_8UC1, new cv.Scalar(120));
   for (let i = 0; i < 60; i++) cv.rectangle(bg, new cv.Point(r() * w, r() * h), new cv.Point(r() * w, r() * h), new cv.Scalar(r() * 255), r() < .3 ? -1 : 2);
   cv.GaussianBlur(bg, bg, new cv.Size(5, 5), 0);
@@ -32,4 +37,4 @@ function makeScene(cv, w, h, fRatio, opt = {}) {
     const rr = rng(k + 1), nz = opt.noise || 0; if (nz) for (let i = 0; i < d.length; i += 4) { const v = d[i] + (rr() + rr() - 1) * nz; d[i] = d[i + 1] = d[i + 2] = v; }
     return d; } };
 }
-module.exports = { makeScene, rng };
+module.exports = { makeScene, loadFaces, rng };

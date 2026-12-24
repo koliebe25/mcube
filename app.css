@@ -4,14 +4,11 @@
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:var(--sun);color:var(--ink);font:18px/1.45 Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;user-select:none;-webkit-user-select:none}
 #view{position:fixed;left:50%;top:50%;translate:-50% -50%}
-#view canvas,#view svg{position:absolute;inset:0;width:100%;height:100%}
+#view canvas{position:absolute;inset:0;width:100%;height:100%}
 #gl{touch-action:none}#cam{display:none}.ar #cam{display:block}.ar{background:#10131f}
-#pick{overflow:visible;touch-action:none}#pick polygon{fill:#ffc53133;stroke:var(--sun);stroke-width:3}
-#pick circle{fill:#ffffff55;stroke:#fff;stroke-width:3;cursor:grab}
-#loupe{position:fixed;top:calc(76px + env(safe-area-inset-top));left:50%;translate:-50% 0;border:4px solid #fff;border-radius:50%;z-index:3;pointer-events:none}
 .screen{position:fixed;inset:0;padding:calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));display:none;pointer-events:none}
 .screen>*{pointer-events:auto}
-[data-screen=home] #home,[data-screen=play] #play,[data-screen=setup] #setup{display:flex;flex-direction:column}
+[data-screen=home] #home,[data-screen=play] #play{display:flex;flex-direction:column}
 [data-screen=levels] #levels{display:block;overflow-y:auto;background:var(--sun)}
 button{font:inherit;color:var(--ink);background:var(--white);border:0;border-radius:14px;min-height:46px;padding:8px 16px;cursor:pointer;touch-action:manipulation}
 button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
@@ -21,19 +18,25 @@ button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid v
 #home h1{position:absolute;top:calc(5vh + env(safe-area-inset-top));font-weight:400;font-size:clamp(44px,13vw,76px);line-height:1.05;margin:0}
 #home p{margin:0;font-size:19px;max-width:19em}#home .row{width:100%;max-width:560px}
 header{display:flex;align-items:center;gap:8px}header strong{font-weight:400;flex:1}h2{font-weight:400;font-size:26px;margin:0;line-height:1.2}
-.seg{display:flex;background:#fff;border-radius:16px;padding:4px;max-width:420px;margin:16px auto}.seg button{flex:1;background:none}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
+.seg{display:flex;background:#fff;border-radius:16px;padding:4px;max-width:420px;margin:12px auto}.seg button{flex:1;background:none}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 #list{list-style:none;margin:0 auto;padding:0;max-width:760px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 #list button{width:100%;min-height:118px;border-radius:20px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:14px;text-align:left;color:var(--ink)}
 #list b{font-weight:400;font-size:22px;line-height:1.15}#list small{font-size:15px}
-.link{display:block;margin:20px auto;background:none;text-decoration:underline}
-#play header,#setup header{color:#fff}#play header strong,#stars,#setup header strong{background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#play header{color:#fff}#play header strong,#stars{background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #stars{font-variant-numeric:tabular-nums}#play header button{padding:8px 12px;flex:none}
 .pill{align-self:center;margin:14px 0 0;background:#fff;border-radius:22px;padding:9px 18px;text-align:center}
 #roll{margin-top:auto;display:flex;justify-content:space-between;pointer-events:none}#roll button{pointer-events:auto;width:76px;height:76px;border-radius:50%;font-size:36px;line-height:1;padding:0;touch-action:none}.ar #roll{display:none}
-#guide{position:fixed;left:50%;top:50%;translate:-50% -50%;border:4px solid var(--sun);border-radius:10px;box-shadow:0 0 0 200vmax #10131f99;pointer-events:none}
-#dock{margin-top:auto;align-self:center;width:100%;max-width:520px;background:#fff;border-radius:22px;padding:16px;text-align:center;position:relative;z-index:2}
-#dock p{margin:0 0 12px;white-space:pre-line}#dock .row button{flex:1}#act1,#sheetA{background:var(--ink);color:#fff}
-#dots{display:flex;gap:8px;justify-content:center;margin-bottom:12px}#dots i{width:26px;height:26px;border-radius:7px;background:#dfe2ea}
 #sheet{position:fixed;inset:0;background:#1d2340b3;display:grid;place-items:center;padding:20px;z-index:5}
-#sheet>div{background:#fff;border-radius:26px;padding:24px;max-width:420px;width:100%;text-align:center}#sheet p{white-space:pre-line;margin:12px 0 20px}#sheet .row button{flex:1}#sheet .alt{background:#eceef4}
+#sheet>div{background:#fff;border-radius:26px;padding:24px;max-width:420px;width:100%;text-align:center}#sheet p{white-space:pre-line;margin:12px 0 20px}#sheet .row button{flex:1}#sheet .alt{background:#eceef4}#sheetA{background:var(--ink);color:#fff}
+#fps{position:fixed;left:16px;bottom:calc(12px + env(safe-area-inset-bottom));color:#fff;font-size:14px;text-shadow:0 1px 3px #000}
 @media(max-width:420px){#play header{gap:6px}#play header strong{padding-inline:10px}#play header button{padding-inline:10px}}
+
+/* 네온 스타일: --glow는 단계마다 바뀐다 */
+[data-style=neon]{--glow:#26d9ff;--panel:#101a36;background:#070c1c;color:#eaf6ff;color-scheme:dark}
+[data-style=neon]:not(.ar){background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--glow) 22%,#070c1c),#070c1c 62%)}
+[data-style=neon] #levels{background:#070c1c}
+[data-style=neon] #home h1{text-shadow:0 0 26px var(--glow)}
+[data-style=neon] button,[data-style=neon] #play header strong,[data-style=neon] #stars,[data-style=neon] .pill,[data-style=neon] #sheet>div{background:var(--panel);color:#eaf6ff;box-shadow:inset 0 0 0 1.5px var(--glow)}
+[data-style=neon] #goAR,[data-style=neon] #sheetA,[data-style=neon] .seg [aria-pressed=true]{background:var(--glow);color:#06101f}
+[data-style=neon] .seg{background:var(--panel)}[data-style=neon] .seg button{box-shadow:none}[data-style=neon] .seg [aria-pressed=false]{background:none}
+[data-style=neon] #sheet .alt{background:#1c2a52}[data-style=neon] #list button{color:#cfe0f5}[data-style=neon] #list b{color:var(--glow)}[data-style=neon] #sheet{background:#040814c7}[data-style=neon] button:focus-visible{outline-color:#fff}

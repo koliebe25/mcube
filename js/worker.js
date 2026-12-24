@@ -6,11 +6,9 @@
     const m = e.data;
     try {
       if (m.type === 'frame') postMessage({ type: 'pose', id: m.id, ...tr.process(new Uint8ClampedArray(m.buf), m.w, m.h) });
-      else if (m.type === 'root') postMessage({ type: 'root', ok: tr.setRoot(new Uint8ClampedArray(m.buf), m.w, m.h, m.quad) });
-      else if (m.type === 'import') postMessage({ type: 'import', ok: tr.importData(m.data) });
-      else if (m.type === 'export') postMessage({ type: 'export', data: tr.exportData() });
+      else if (m.type === 'faces') postMessage({ type: 'faces', ok: tr.setFaces(m.data) });
       else if (m.type === 'lose') tr.lose();
-    } catch (err) { tr.lose(); postMessage({ type: 'pose', id: m.id, pose: null, mask: tr.mask, fRatio: tr.fRatio, error: String(err && err.message || err) }); }
+    } catch (err) { tr.lose(); postMessage({ type: 'pose', id: m.id, pose: null, fRatio: tr.fRatio, error: String(err && err.message || err) }); }
   };
   postMessage({ type: 'ready' });
 })().catch(e => postMessage({ type: 'fail', error: String(e && e.message || e) }));

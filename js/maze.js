@@ -8,8 +8,9 @@
   const NEXT = FACES.map((_, f) => DIRS.map((_, d) => { const a = axis(f, d); return FACES.findIndex(F => dot(F.n, a) > 0.9); }));
 
   class Maze {
-    constructor(n, seed, loops = 0.06) {
-      this.n = n; const N = n, total = 6 * N * N, r = rng(seed);
+    // carved = false: 겉면 위에 벽을 세운 미로 / true: 겉면을 파내 길을 만든 미로
+    constructor(n, seed, carved = false, loops = 0.06) {
+      this.n = n; this.carved = carved; const N = n, total = 6 * N * N, r = rng(seed);
       this.nb = Array.from({ length: total }, (_, c) => DIRS.map((_, d) => this.neighbor(c, d)));
       this.open = Array.from({ length: total }, () => [false, false, false, false]);
       const seen = new Uint8Array(total), stack = [Math.floor(r() * total)]; seen[stack[0]] = 1;
@@ -19,6 +20,8 @@
         const d = ds[Math.floor(r() * ds.length)]; this.carve(c, d); seen[this.nb[c][d]] = 1; stack.push(this.nb[c][d]);
       }
       for (let c = 0; c < total; c++) for (let d = 0; d < 2; d++) if (!this.open[c][d] && r() < loops) this.carve(c, d);
+      if (carved) { const wt = 1 / (n + 1 + 1.5 * n), wp = 1.5 * wt; this.size = { H: 0.5 - wt, pitch: wt + wp, wall: wt / 2, depth: wt, r: 0.36 * wp }; }
+      else this.size = { H: 0.5, pitch: 1 / n, wall: 0.09 / n, depth: 0, r: 0.27 / n }; // H: 바닥까지의 높이, pitch: 칸 간격, wall: 벽 두께의 절반, r: 구슬 반지름
       const far = from => { const D = this.dist(from); return D.indexOf(Math.max(...D)); };
       this.start = far(0); // 두 번 멀리 가기: 서로 가장 먼 두 칸을 출발과 도착으로 삼는다
       const D = this.dist(this.start); this.goal = D.indexOf(Math.max(...D)); this.length = D[this.goal];
@@ -27,11 +30,12 @@
     }
     face(c) { return Math.floor(c / (this.n * this.n)); }
     cell(f, x, y) { return f * this.n * this.n + y * this.n + x; }
-    center(c) { const N = this.n, k = c % (N * N); return [((k % N) + 0.5) / N - 0.5, (Math.floor(k / N) + 0.5) / N - 0.5]; }
+    xy(c) { const N = this.n, k = c % (N * N); return [k % N, Math.floor(k / N)]; }
+    center(c) { const o = (this.n - 1) / 2; return this.xy(c).map(v => (v - o) * this.size.pitch); }
     neighbor(c, d) {
       const N = this.n, f = this.face(c), k = c % (N * N), x = k % N + DIRS[d][0], y = Math.floor(k / N) + DIRS[d][1];
       if (x >= 0 && y >= 0 && x < N && y < N) return this.cell(f, x, y);
-      const g = NEXT[f][d], [a, b] = this.center(c), F = FACES[f], h = 0.5 - 0.5 / N;
+      const g = NEXT[f][d], [a, b] = this.xy(c).map(v => (v + 0.5) / N - 0.5), F = FACES[f], h = 0.5 - 0.5 / N;
       const p = [0, 1, 2].map(i => 0.5 * F.n[i] + a * F.u[i] + b * F.v[i]), G = FACES[g];
       const s = Math.max(-h, Math.min(h, this.edge(f, g, dot(p, G.u), G.u, h))), t = Math.max(-h, Math.min(h, this.edge(f, g, dot(p, G.v), G.v, h)));
       return this.cell(g, Math.round((s + 0.5) * N - 0.5), Math.round((t + 0.5) * N - 0.5));
@@ -43,10 +47,10 @@
 
   // 공: 면 f 위의 (x, y), 속도 (vx, vy). 단위는 큐브 한 변 = 1
   class Ball {
-    constructor(maze) { this.maze = maze; this.r = 0.27 / maze.n; this.wall = 0.09 / maze.n; this.reset(maze.start); }
+    constructor(maze) { this.maze = maze; this.r = maze.size.r; this.reset(maze.start); }
     reset(c) { this.f = this.maze.face(c); [this.x, this.y] = this.maze.center(c); this.vx = this.vy = 0; this.hit = 0; }
-    get cell() { const N = this.maze.n, q = v => Math.max(0, Math.min(N - 1, Math.floor((v + 0.5) * N))); return this.maze.cell(this.f, q(this.x), q(this.y)); }
-    position(lift = this.r) { const F = FACES[this.f]; return [0, 1, 2].map(i => (0.5 + lift) * F.n[i] + this.x * F.u[i] + this.y * F.v[i]); }
+    get cell() { const N = this.maze.n, q = v => Math.max(0, Math.min(N - 1, Math.floor(v / this.maze.size.pitch + N / 2))); return this.maze.cell(this.f, q(this.x), q(this.y)); }
+    position(lift = this.r) { const F = FACES[this.f]; return [0, 1, 2].map(i => (this.maze.size.H + lift) * F.n[i] + this.x * F.u[i] + this.y * F.v[i]); }
     // R: 큐브 → 카메라 회전. 중력은 늘 화면 아래쪽이다.
     step(R, dt) {
       const down = mulV(transpose(R), [0, 1, 0]); let left = Math.min(dt, 0.1);
@@ -59,14 +63,15 @@
       this.x += this.vx * h; this.y += this.vy * h; this.collide(); this.crossEdge();
     }
     collide() {
-      const m = this.maze, N = m.n, s = 1 / N, w = this.wall, c0 = this.cell, k = c0 % (N * N), cx = k % N, cy = Math.floor(k / N);
+      const m = this.maze, N = m.n, { pitch, wall: w } = m.size, h = pitch / 2, [cx, cy] = m.xy(this.cell);
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= N || y >= N) continue;
-        const c = m.cell(this.f, x, y), l = x * s - 0.5, t = y * s - 0.5;
-        for (let d = 0; d < 4; d++) if (!m.open[c][d]) {
-          const gx = d === 0 ? l + s : l, gy = d === 1 ? t + s : t, hor = d === 1 || d === 3;
-          this.push(gx - w, gy - w, hor ? gx + s + w : gx + w, hor ? gy + w : gy + s + w);
+        const c = m.cell(this.f, x, y), [a, b] = m.center(c);
+        for (let d = 0; d < 4; d++) {
+          const gx = a + DIRS[d][0] * h, gy = b + DIRS[d][1] * h;
+          if (!m.open[c][d]) { const ex = DIRS[d][0] ? w : h + w, ey = DIRS[d][1] ? w : h + w; this.push(gx - ex, gy - ey, gx + ex, gy + ey); }
         }
+        if (m.carved && x < N - 1 && y < N - 1) this.push(a + h - w, b + h - w, a + h + w, b + h + w); // 파낸 미로에는 칸 사이 기둥이 늘 남는다
       }
     }
     push(x0, y0, x1, y1) {
@@ -76,11 +81,11 @@
       const vn = this.vx * dx + this.vy * dy; if (vn < 0) { if (vn < -0.25) this.hit = Math.max(this.hit, -vn); this.vx -= 1.25 * vn * dx; this.vy -= 1.25 * vn * dy; }
     }
     crossEdge() {
-      const o = Math.max(Math.abs(this.x), Math.abs(this.y)); if (o <= 0.5) return;
+      const H = this.maze.size.H, o = Math.max(Math.abs(this.x), Math.abs(this.y)); if (o <= H) return;
       const d = Math.abs(this.x) > Math.abs(this.y) ? (this.x > 0 ? 0 : 2) : (this.y > 0 ? 1 : 3), F = FACES[this.f];
-      if (!this.maze.open[this.cell][d]) { this.x = Math.max(-0.5, Math.min(0.5, this.x)); this.y = Math.max(-0.5, Math.min(0.5, this.y)); return; }
-      const g = NEXT[this.f][d], T = FACES[g], out = axis(this.f, d), over = o - 0.5;
-      const p = [0, 1, 2].map(i => 0.5 * F.n[i] + this.x * F.u[i] + this.y * F.v[i] - over * out[i] - over * F.n[i]);
+      if (!this.maze.open[this.cell][d]) { this.x = Math.max(-H, Math.min(H, this.x)); this.y = Math.max(-H, Math.min(H, this.y)); return; }
+      const g = NEXT[this.f][d], T = FACES[g], out = axis(this.f, d), over = o - H;
+      const p = [0, 1, 2].map(i => H * F.n[i] + this.x * F.u[i] + this.y * F.v[i] - over * out[i] - over * F.n[i]);
       const along = [0, 1, 2].map(i => this.vx * F.u[i] + this.vy * F.v[i]), vo = dot(along, out), v = along.map((q, i) => q - vo * out[i] - vo * F.n[i]);
       this.f = g; this.x = dot(p, T.u); this.y = dot(p, T.v); this.vx = dot(v, T.u); this.vy = dot(v, T.v);
     }
