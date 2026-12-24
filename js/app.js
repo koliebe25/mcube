@@ -61,10 +61,10 @@ function buildBlock(m) {
 const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.25, '#ffffff80'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 const steel = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(46, 40, 4, 64, 64, 66); g.addColorStop(0, '#ffffff'); g.addColorStop(0.22, '#e3e8ee'); g.addColorStop(0.6, '#8d97a5'); g.addColorStop(0.86, '#414b5b'); g.addColorStop(1, '#9fb4c8'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const stone = glow => new THREE.ShaderMaterial({
-  uniforms: { glow: { value: new THREE.Color(glow) }, face: { value: new THREE.Vector3() }, floorAt: { value: 0.4 } },
+  uniforms: { glow: { value: new THREE.Color(glow) }, face: { value: new THREE.Vector3() }, floorAt: { value: 0.4 }, time: { value: 0 }, ball: { value: new THREE.Vector3(9, 9, 9) }, only: { value: 0 } },
   vertexShader: `attribute vec2 at; attribute vec2 size; attribute vec4 sides; attribute vec4 corners; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
     void main() { vAt = at; vSize = size; vSides = sides; vCorners = corners; vPos = position; vN = normal; vView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform vec3 glow; uniform vec3 face; uniform float floorAt; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+  fragmentShader: `uniform vec3 glow; uniform vec3 face; uniform vec3 ball; uniform float floorAt; uniform float time; uniform float only; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
     float hash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
     void main() {
@@ -72,10 +72,16 @@ const stone = glow => new THREE.ShaderMaterial({
       if (vSides.x > 0.5) d = min(d, a.x); if (vSides.y > 0.5) d = min(d, b.x); if (vSides.z > 0.5) d = min(d, a.y); if (vSides.w > 0.5) d = min(d, b.y);
       if (vCorners.x > 0.5) d = min(d, length(a)); if (vCorners.y > 0.5) d = min(d, length(vec2(b.x, a.y))); if (vCorners.z > 0.5) d = min(d, length(b)); if (vCorners.w > 0.5) d = min(d, length(vec2(a.x, b.y)));
       vec3 p = vPos + 3.0; float n = noise(p * 14.0) * 0.6 + noise(p * 37.0) * 0.4, up = dot(vPos, vN), low = 1.0 - smoothstep(floorAt - 0.002, 0.499, up);
-      vec3 base = mix(vec3(0.028, 0.045, 0.10), vec3(0.085, 0.13, 0.25), n) * (0.55 + 0.75 * max(0.0, dot(vView, normalize(vec3(-0.35, 0.5, 0.8)))));
-      base *= mix(1.0, 0.45, low); float on = step(0.9, dot(vN, face)); base += on * mix(glow * 0.055 + 0.035, glow * 0.02, low);
-      float w = max(fwidth(d), 0.0008), line = 1.0 - smoothstep(0.0045, 0.0045 + 1.5 * w, d), halo = exp(-d / 0.011) * 0.42 + exp(-d / 0.04) * 0.13;
-      gl_FragColor = vec4(base + glow * halo + mix(glow, vec3(1.0), 0.35) * line, 1.0);
+      // 빛의 흐름: 모서리를 따라 흐르는 물결 + 구슬에서 퍼져 나가는 파동
+      float flow = pow(0.5 + 0.5 * sin(dot(vPos, vec3(7.0, 9.0, 8.0)) - time * 1.7 + 3.0 * noise(p * 3.0)), 5.0), away = length(vPos - ball), ring = fract(time * 0.28) * 1.9, wave = exp(-pow((away - ring) / 0.07, 2.0)) * (1.0 - ring / 1.9) * smoothstep(0.1, 0.45, ring);
+      float power = 0.8 + 0.9 * flow + 1.6 * wave;
+      // 돌 속에 박힌 반짝이
+      vec3 cell = floor(p * 26.0), q = fract(p * 26.0) - 0.5; float h = hash(cell + 0.37), spark = step(0.88, h) * smoothstep(0.30, 0.0, length(q - (vN * dot(q, vN)))) * pow(0.5 + 0.5 * sin(time * (1.5 + 3.0 * h) + h * 90.0), 6.0);
+      float w = max(fwidth(d), 0.0008), line = 1.0 - smoothstep(0.0045, 0.0045 + 1.5 * w, d), halo = exp(-d / 0.010) * 0.42 + exp(-d / 0.035) * 0.11;
+      if (only > 0.5) { gl_FragColor = vec4(glow * ((1.0 - smoothstep(0.008, 0.016, d)) * power + spark * 0.9 + wave * 0.12), 1.0); return; }
+      vec3 base = mix(vec3(0.006, 0.010, 0.030), vec3(0.030, 0.048, 0.115), n) * (0.45 + 0.8 * max(0.0, dot(vView, normalize(vec3(-0.35, 0.5, 0.8)))));
+      base *= mix(1.0, 0.4, low); float on = step(0.9, dot(vN, face)); base += on * mix(glow * 0.030 + 0.008, glow * 0.012, low);
+      gl_FragColor = vec4(base + glow * (halo * power + spark * 2.4 + wave * (0.10 + 0.12 * n)) + mix(glow, vec3(1.0), clamp(0.45 + 0.35 * (power - 0.8), 0.0, 0.95)) * line * min(1.6, 0.75 + 0.4 * power), 1.0);
       #include <colorspace_fragment>
     }` });
 // 큐브를 잘게 나눠 길 자리를 비우고, 남은 겉면만 그린다. 꺾이는 모서리에 빛 표시를 남긴다.
@@ -94,10 +100,50 @@ function carvedGeometry(m) {
       index.push(...(s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map(v => v + v0)); } }
   const g = new THREE.BufferGeometry(), dim = { position: 3, normal: 3, at: 2, size: 2, sides: 4, corners: 4 }; for (const key in A) g.setAttribute(key, new THREE.Float32BufferAttribute(A[key], dim[key])); g.setIndex(index); return g;
 }
+// 떠다니는 반짝이 점들. 별처럼 십자로 빛나며 깜빡인다
+function sparkles(count, place, color, size) {
+  const g = new THREE.BufferGeometry(), pos = [], seed = []; for (let i = 0; i < count; i++) { pos.push(...place()); seed.push(Math.random()); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: fx.time, color: { value: new THREE.Color(color) }, size: { value: size }, px: fx.px },
+    vertexShader: `attribute float seed; uniform float time; uniform float size; uniform float px; varying float vA; void main() { vec3 p = position + 0.05 * sin(time * (0.3 + seed * 0.5) + seed * vec3(40.0, 70.0, 90.0)); vec4 v = modelViewMatrix * vec4(p, 1.0); vA = 0.12 + pow(0.5 + 0.5 * sin(time * (0.8 + 2.2 * seed) + seed * 50.0), 4.0); gl_Position = projectionMatrix * v; gl_PointSize = size * px * (0.35 + seed * seed) * (0.5 + 0.5 * vA) * projectionMatrix[1][1] / -v.z; }`,
+    fragmentShader: `uniform vec3 color; varying float vA; void main() { vec2 q = abs(gl_PointCoord - 0.5) * 2.0; float r = length(q), core = exp(-r * r * 26.0), ray = (exp(-q.x * 22.0) * exp(-q.y * 4.5) + exp(-q.y * 22.0) * exp(-q.x * 4.5)) * (1.0 - smoothstep(0.6, 1.0, r)); gl_FragColor = vec4((mix(color, vec3(1.0), core) * (core * 1.4 + ray * 0.8)) * vA, 0.0); }` }));
+  m.frustumCulled = false; return m;
+}
+// 빛 번짐: 빛나는 부분만 작게 한 번 더 그려 흐리게 만든 뒤 화면에 더한다. 작은 그림이라 휴대폰에서도 가볍다
+const fx = { time: { value: 0 }, px: { value: 1 }, on: true, slow: 0, dim: 1 };
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+const bloom = (() => {
+  const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), src = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), a = [rt(), rt()], b = [rt(), rt()], cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), vs = 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  const blur = new THREE.ShaderMaterial({ depthTest: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: vs, fragmentShader: 'uniform sampler2D t; uniform vec2 d; varying vec2 u; void main() { vec3 c = texture2D(t, u).rgb * 0.2270; c += (texture2D(t, u + d * 1.3846).rgb + texture2D(t, u - d * 1.3846).rgb) * 0.3162; c += (texture2D(t, u + d * 3.2308).rgb + texture2D(t, u - d * 3.2308).rgb) * 0.0703; gl_FragColor = vec4(c, 1.0); }' });
+  const mix = new THREE.ShaderMaterial({ depthTest: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { t: { value: a[1].texture }, v: { value: b[1].texture } }, vertexShader: vs, fragmentShader: 'uniform sampler2D t; uniform sampler2D v; varying vec2 u; void main() { gl_FragColor = vec4(texture2D(t, u).rgb * 0.55 + texture2D(v, u).rgb * 1.0, 1.0); }' });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur), stage = new THREE.Scene(); quad.frustumCulled = false; stage.add(quad);
+  const pass = (mat, to) => { quad.material = mat; gl.setRenderTarget(to); gl.render(stage, cam); }, soften = (from, [h, v], k) => { blur.uniforms.t.value = from.texture; blur.uniforms.d.value.set(k / h.width, 0); pass(blur, h); blur.uniforms.t.value = h.texture; blur.uniforms.d.value.set(0, k / h.height); pass(blur, v); };
+  return { size(w, h) { const set = (t, k) => t.setSize(Math.max(8, Math.round(w / k)), Math.max(8, Math.round(h / k))); set(src, 2); a.forEach(t => set(t, 4)); b.forEach(t => set(t, 12)); },
+    draw() { fx.px.value /= 2; pieces.stone.uniforms.only.value = 1; pieces.ball.visible = false; gl.shadowMap.autoUpdate = false; gl.setRenderTarget(src); gl.setClearColor(0, 1); gl.clear(); gl.render(scene, camera); gl.setClearColor(0, 0); fx.px.value *= 2; pieces.stone.uniforms.only.value = 0; pieces.ball.visible = true;
+      soften(src, a, 1); soften(a[1], b, 1); gl.autoClear = false; pass(mix, null); gl.autoClear = true; gl.shadowMap.autoUpdate = true; } };
+})();
+const deep = new THREE.Group(); scene.add(deep); // 큐브 뒤 먼 우주의 별
+function draw() {
+  if (pieces?.stone) { if (!still.matches) fx.time.value = performance.now() / 1000 % 3600; pieces.stone.uniforms.time.value = fx.time.value; pieces.stone.uniforms.ball.value.copy(pieces.ball.position); deep.rotation.z = fx.time.value * 0.006; }
+  deep.visible = !!pieces?.stone && !body.classList.contains('ar'); gl.setRenderTarget(null); gl.render(scene, camera); if (pieces?.stone && fx.on && cube.visible) bloom.draw();
+}
+// 느린 휴대폰이면 선명도를 낮추고, 그래도 느리면 빛 번짐을 끈다
+function watchSpeed(dt) { if (look !== 'neon' || document.hidden) return; fx.slow = fx.slow * 0.97 + Math.min(dt, 0.1) * 0.03; if (++fx.frames > 90 && fx.slow > 0.038) { fx.frames = 0; fx.slow = 0.016; if (fx.dim > 0.6) { fx.dim = 0.6; layout(); } else fx.on = false; } }
+fx.frames = 0; fx.slow = 0.016;
+// 성운 배경 그림
+function paintSky(glow) {
+  const c = $('sky'), W = c.width = Math.min(900, innerWidth), H = c.height = Math.round(W * innerHeight / innerWidth), x = c.getContext('2d'), col = new THREE.Color(glow), hsl = col.getHSL({}); x.fillStyle = '#03050f'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
+  let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 26; i++) { const t = i / 25, px = W * (t * 1.3 - 0.15 + (rnd() - 0.5) * 0.35), py = H * (0.78 - t * 0.6 + (rnd() - 0.5) * 0.4), R = Math.max(W, H) * (0.10 + rnd() * 0.24), hue = (hsl.h * 360 + (rnd() - 0.4) * 90 + 360) % 360, g = x.createRadialGradient(px, py, 0, px, py, R); g.addColorStop(0, `hsla(${hue},85%,45%,${0.07 + rnd() * 0.08})`); g.addColorStop(1, 'hsla(0,0%,0%,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+  for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.6})`; const z = rnd() < 0.08 ? 1.6 : 0.8; x.fillRect(rnd() * W, rnd() * H, z, z); }
+}
 function buildNeon(m, glow) {
   clearCube(); const wp = m.size.pitch - m.size.depth, body3 = new THREE.Mesh(carvedGeometry(m), stone(glow)); body3.material.uniforms.floorAt.value = m.size.H; cube.add(body3);
+  deep.children.forEach(o => { o.geometry.dispose(); o.material.dispose(); }); deep.clear(); paintSky(glow);
+  const R = Math.random, shell = () => { const v = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(0.72 + R() * 0.45); return v.toArray(); };
+  cube.add(sparkles(70, shell, glow, 0.17)); deep.add(sparkles(110, () => [(R() - 0.5) * 16, (R() - 0.5) * 16, -9 - R() * 4], '#dfeaff', 0.5));
   const flat = (color, opacity, map) => new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(m.size.r, 32, 20), new THREE.MeshMatcapMaterial({ matcap: steel })); cube.add(ball);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(m.size.r, 32, 20), new THREE.MeshMatcapMaterial({ matcap: steel })); cube.add(ball); const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: glow, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })); aura.scale.setScalar(m.size.r * 5); ball.add(aura);
   const stars = m.stars.map(c => { const g = new THREE.Group(), q = new THREE.Mesh(starShape, new THREE.MeshBasicMaterial({ color: '#49ff7c' })), h = new THREE.Mesh(new THREE.PlaneGeometry(wp * 1.9, wp * 1.9), flat('#2dff66', 0.75, haloTex)); q.scale.setScalar(0.24 * wp); h.position.z = 0.1 * wp; g.add(q, h); onFace(g, c, m, 0.3 * wp); cube.add(g); return g; });
   const goal = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(0.33 * wp, 0.06 * wp, 12, 40), new THREE.MeshBasicMaterial({ color: '#ffffff' })), halo = new THREE.Mesh(new THREE.PlaneGeometry(wp * 2, wp * 2), flat(glow, 1, haloTex)); halo.position.z = 0.04 * wp; ring.position.z = 0.08 * wp; goal.add(halo, ring); onFace(goal, m.goal, m, 0.005); cube.add(goal);
   if (mode === 'ar' && screen === 'play') cube.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#050a18', side: THREE.BackSide }))); // 파낸 틈으로 진짜 큐브가 비치지 않게 막는다
@@ -131,7 +177,7 @@ async function win() {
 const view = { w: 1, h: 1, ar: null };
 function layout() {
   const W = innerWidth, H = innerHeight, ar = body.classList.contains('ar') && view.ar; let w = W, h = H; if (ar) { const k = Math.max(W / ar[0], H / ar[1]); w = ar[0] * k; h = ar[1] * k; }
-  view.w = w; view.h = h; $('view').style.width = w + 'px'; $('view').style.height = h + 'px'; gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h, false); if (!ar) view3D.fit();
+  view.w = w; view.h = h; $('view').style.width = w + 'px'; $('view').style.height = h + 'px'; const dpr = Math.min(devicePixelRatio, 2) * fx.dim; gl.setPixelRatio(dpr); gl.setSize(w, h, false); fx.px.value = h * dpr / 2; bloom.size(w, h); if (!ar) view3D.fit();
 }
 const setLens = fRatio => { camera.aspect = view.w / view.h; camera.fov = 2 * Math.atan(view.h / 2 / (fRatio * Math.max(view.w, view.h))) * 180 / Math.PI; camera.updateProjectionMatrix(); };
 addEventListener('resize', layout);
@@ -186,13 +232,13 @@ function onWorker({ data: m }) {
     if (m.fKnown && !ar.lensSaved) { ar.lensSaved = true; store.set('lens', m.fRatio); }
   } else if (now - ar.seenT > 250) ar.pose = null;
   cube.visible = !!ar.pose; if (ar.pose) setPose(ar.pose); if (m.pose && $('sheet').hidden) advance(ar.pose, dt);
-  hint(ar.pose ? ballHint(ar.pose) : '머지큐브를 화면 가운데에 비춰 주세요'); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장`; gl.render(scene, camera);
+  hint(ar.pose ? ballHint(ar.pose) : '머지큐브를 화면 가운데에 비춰 주세요'); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장`; draw();
 }
 const ballHint = pose => game && !game.done && G.facing(pose, game.ball.f) < 0.12 ? '구슬은 다른 면에 있어요. 큐브를 돌려 보세요' : '';
 
 async function startAR(i) {
   if (!store.get('safe', false)) { if (!await ask('주변을 살펴 주세요', 'AR로 놀 때는 앉아서, 앞에 물건이나 사람이 없는 곳에서 해요.\n어린이는 어른과 함께해 주세요.\n카메라 영상은 이 휴대폰 안에서만 쓰고 보내지 않아요.', '알겠어요', '그만')) return; store.set('safe', true); }
-  show('play'); newGame(i); cube.visible = false; gl.render(scene, camera); hint('카메라를 준비하고 있어요'); const id = ++ar.id, gone = () => ar.id !== id || screen !== 'play' || mode !== 'ar';
+  show('play'); newGame(i); cube.visible = false; draw(); hint('카메라를 준비하고 있어요'); const id = ++ar.id, gone = () => ar.id !== id || screen !== 'play' || mode !== 'ar';
   const fail = async (title, text) => { closeCamera(); openLevels(); if (await ask(title, text, '3D로 놀기', '닫기')) { setMode('3d'); start(i); } };
   try { await openCamera(); } catch (e) { return fail('카메라가 필요해요', e.name === 'NotFoundError' ? '이 기기에서 카메라를 찾지 못했어요.' : '카메라를 열 수 없어요. 크롬에서 이 페이지를 열고 카메라를 허용해 주세요.\nClaude 앱 안에서는 카메라가 열리지 않아요.'); }
   if (gone()) return closeCamera(); ar.preview = true;
@@ -218,7 +264,7 @@ document.addEventListener('visibilitychange', () => { last = ar.lastT = performa
 
 let last = performance.now();
 function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  requestAnimationFrame(loop); watchSpeed((now - last) / 1000); const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
   if (body.classList.contains('ar')) {
     if (!ar.stream || video.readyState < 2) return; sizeCamera();
     if (ar.preview) camCtx.drawImage(video, 0, 0, view.ar[0], view.ar[1]); else if (ar.on && !ar.busy) send(grab()); else if (ar.on && !ar.queued) ar.queued = grab();
@@ -227,7 +273,7 @@ function loop(now) {
   if (screen === 'levels') return;
   if (screen === 'home') { if (!matchMedia('(prefers-reduced-motion:reduce)').matches) view3D.turn([0, dt * 0.35, 0]); }
   else if ($('sheet').hidden) { const k = c => keys.has(c) ? 1 : 0, s = dt * 1.9; view3D.turn([s * (k('ArrowDown') - k('ArrowUp')), s * (k('ArrowLeft') - k('ArrowRight')), s * (k('KeyE') - k('KeyQ') + view3D.roll)]); advance(view3D, dt); hint(ballHint(view3D) || (game && game.time < 5 && level === 0 ? '큐브를 밀어서 돌리고, 아래 단추로 기울여요' : '')); }
-  setPose(view3D); gl.render(scene, camera);
+  setPose(view3D); draw();
 }
 globalThis.__cube = { ar, view3D, get game() { return game; }, get screen() { return screen; } }; // 자동 시험에서 상태를 읽는 용도
 setLook(look); goHome(); requestAnimationFrame(loop);

@@ -33,7 +33,7 @@ header{display:flex;align-items:center;gap:8px}header strong{font-weight:400;fle
 
 /* 네온 스타일: --glow는 단계마다 바뀐다 */
 [data-style=neon]{--glow:#26d9ff;--panel:#101a36;background:#070c1c;color:#eaf6ff;color-scheme:dark}
-[data-style=neon]:not(.ar){background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--glow) 22%,#070c1c),#070c1c 62%)}
+#sky{display:none;position:fixed;inset:0;width:100%;height:100%}[data-style=neon]:not(.ar) #sky{display:block}
 [data-style=neon] #levels{background:#070c1c}
 [data-style=neon] #home h1{text-shadow:0 0 26px var(--glow)}
 [data-style=neon] button,[data-style=neon] #play header strong,[data-style=neon] #stars,[data-style=neon] .pill,[data-style=neon] #sheet>div{background:var(--panel);color:#eaf6ff;box-shadow:inset 0 0 0 1.5px var(--glow)}
