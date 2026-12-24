@@ -3,11 +3,12 @@ const G = globalThis.Geo, { Maze, Ball, axis, DIRS } = globalThis.MazeKit, $ = i
 const COLORS = ['#ff6b57', '#36c9a0', '#8b6cf0', '#3fa9f5', '#ff8fc0', '#9ad13c'];
 const GLOWS = ['#26d9ff', '#b57aff', '#ff9d2e', '#ff66b8', '#ffe14a', '#6f95ff']; // 네온 스타일의 단계별 빛 색
 const LEVELS = [['첫 구르기', 2, 1], ['모서리 넘기', 3, 2], ['빙글 골목', 3, 3], ['여섯 마을', 4, 5], ['깊은 골목', 4, 4], ['큐브 박사', 5, 6]];
+const PAPER = body.dataset.cube === 'paper', MY_CUBE = PAPER ? '종이 큐브' : '머지큐브'; // paper-cube.html은 종이 큐브용
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('cube.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('cube.' + k, JSON.stringify(v)); } catch { /* 저장이 막힌 브라우저에서도 놀 수는 있다 */ } } };
 
 // ---------- 화면 ----------
 let mode = store.get('mode', '3d'), level = 0, look = store.get('look', 'neon'), screen = 'home';
-const show = s => { screen = s; body.dataset.screen = s; body.classList.toggle('ar', s === 'play' && mode === 'ar'); $('fps').hidden = true; layout(); };
+const show = s => { screen = s; body.dataset.screen = s; body.classList.toggle('ar', s === 'play' && mode === 'ar'); $('fps').hidden = true; $('flip').hidden = !(PAPER && s === 'play' && mode === 'ar'); layout(); };
 function ask(title, text, yes, no) { return new Promise(r => { $('sheetT').textContent = title; $('sheetP').textContent = text; $('sheetA').textContent = yes; $('sheetB').textContent = no || ''; $('sheetB').hidden = !no; $('sheet').hidden = false; $('sheetA').onclick = () => { $('sheet').hidden = true; r(true); }; $('sheetB').onclick = () => { $('sheet').hidden = true; r(false); }; $('sheetA').focus(); }); }
 const hint = t => { $('hint').hidden = !t; if (t && $('hint').textContent !== t) $('hint').textContent = t; };
 
@@ -206,20 +207,23 @@ const ar = { stream: null, worker: null, ready: null, busy: false, fresh: false,
 const faces = async () => { const r = await fetch('data/cube-faces.json'); if (!r.ok) throw new Error('큐브 무늬 파일이 없어요'); const d = await r.json(); return { S: d.S, faces: d.faces.map(s => Uint8Array.from(atob(s), c => c.charCodeAt(0))), fRatio: store.get('lens', null) }; };
 function loadEngine(tell) {
   ar.tell = tell; return ar.ready ||= (async () => {
-    const data = await faces(), names = ['vendor/opencv.js', 'js/geometry.js', 'js/tracker.js', 'js/worker.js'], parts = []; let got = 0; const total = 4.86e6;
-    for (const n of names) { const r = await fetch(n); if (!r.ok) throw new Error(n + ' ' + r.status); const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; ar.tell(Math.min(99, Math.round(100 * got / total))); } parts.push('\n;\n'); }
+    const data = PAPER ? { fRatio: store.get('lens', null) } : await faces(), names = PAPER ? ['vendor/js-aruco2/cv.js', 'vendor/js-aruco2/aruco.js', 'js/geometry.js', 'js/paper-tracker.js', 'js/worker.js'] : ['vendor/opencv.js', 'js/geometry.js', 'js/tracker.js', 'js/worker.js'], packed = $('engine'), parts = packed ? [packed.textContent] : []; let got = 0; const total = PAPER ? 7e4 : 4.86e6;
+    if (!packed) for (const n of names) { const r = await fetch(n); if (!r.ok) throw new Error(n + ' ' + r.status); const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; ar.tell(Math.min(99, Math.round(100 * got / total))); } parts.push('\n;\n'); }
     ar.worker = new Worker(URL.createObjectURL(new Blob(parts, { type: 'text/javascript' })));
     await new Promise((ok, no) => { ar.worker.onerror = e => no(new Error(e.message || 'worker')); ar.worker.onmessage = ({ data: m }) => { if (m.type === 'ready') ar.worker.postMessage({ type: 'faces', data }); else if (m.type === 'faces') m.ok ? ok() : no(new Error('faces')); else if (m.type === 'fail') no(new Error(m.error)); }; setTimeout(() => no(new Error('timeout')), 60000); });
     ar.worker.onerror = null; ar.worker.onmessage = onWorker;
   })().catch(e => { ar.worker?.terminate(); ar.worker = ar.ready = null; throw e; });
 }
+// 나를 보는 카메라는 거울처럼 뒤집어야 손과 화면이 같은 쪽으로 움직인다
+let mirrored = false; const setMirror = on => { mirrored = on; $('view').classList.toggle('mirror', on); };
+$('flip').onclick = () => { setMirror(!mirrored); store.set('mirror', mirrored); };
 async function openCamera() {
   if (ar.stream?.active) return;
   ar.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-  video.srcObject = ar.stream; await video.play(); if (!video.videoWidth) await new Promise(r => { video.onloadedmetadata = r; }); sizeCamera(); watchCamera(ar.stream); ar.lock = await navigator.wakeLock?.request('screen').catch(() => null);
+  video.srcObject = ar.stream; await video.play(); { const side = ar.stream.getVideoTracks()[0]?.getSettings().facingMode; setMirror(PAPER && (store.get('mirror', null) ?? side !== 'environment')); } if (!video.videoWidth) await new Promise(r => { video.onloadedmetadata = r; }); sizeCamera(); watchCamera(ar.stream); const st = ar.stream; navigator.wakeLock?.request('screen').then(l => { if (ar.stream === st) ar.lock = l; else l.release(); }).catch(() => {}); // 답을 기다리느라 게임이 멈추지 않게 한다
 }
 function sizeCamera() { const w = video.videoWidth, h = video.videoHeight; if (view.ar && view.ar[0] === w && view.ar[1] === h) return; view.ar = [w, h]; for (const c of [...shots, $('cam')]) { c.width = w; c.height = h; } const k = Math.min(1, 640 / Math.max(w, h)); small.width = Math.round(w * k); small.height = Math.round(h * k); layout(); }
-function closeCamera() { ar.on = false; ar.stream?.getTracks().forEach(t => t.stop()); ar.stream = null; ar.pose = null; ar.lock?.release?.(); ar.lock = null; }
+function closeCamera() { setMirror(false); ar.on = false; ar.stream?.getTracks().forEach(t => t.stop()); ar.stream = null; ar.pose = null; ar.lock?.release?.(); ar.lock = null; }
 // 늘 가장 새로 찍힌 장면만 보낸다. 줄을 세우지 않으므로 화면이 뒤처지지 않는다
 function send() {
   const shot = shots.find(c => c !== ar.sent); shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height); ar.fresh = false; ar.busy = true; ar.sent = shot; ar.sentT = ar.frameT;
@@ -248,15 +252,15 @@ function onWorker({ data: m }) {
     if (m.fKnown && !ar.lensSaved) { ar.lensSaved = true; store.set('lens', m.fRatio); }
   } else if (now - ar.seenT > 250) ar.pose = null;
   cube.visible = !!ar.pose; if (ar.pose) setPose(ar.pose); if (m.pose && $('sheet').hidden) advance(ar.pose, dt);
-  hint(ar.pose ? ballHint(ar.pose) : '머지큐브를 화면 가운데에 비춰 주세요'); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장 (카메라 ${Math.round(ar.camFps)}장) · 반응 ${(ar.delay / 1000).toFixed(2)}초`; draw();
+  hint(ar.pose ? ballHint(ar.pose) : `${MY_CUBE}를 화면 가운데에 비춰 주세요${PAPER && now - ar.seenT > 4000 ? '. 양옆을 잡고 까만 무늬가 다 보이게 해요' : ''}`); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장 (카메라 ${Math.round(ar.camFps)}장) · 반응 ${(ar.delay / 1000).toFixed(2)}초`; draw();
 }
 const ballHint = pose => game && !game.done && G.facing(pose, game.ball.f) < 0.12 ? '구슬은 다른 면에 있어요. 큐브를 돌려 보세요' : '';
 
 async function startAR(i) {
-  if (!store.get('safe', false)) { if (!await ask('주변을 살펴 주세요', 'AR로 놀 때는 앉아서, 앞에 물건이나 사람이 없는 곳에서 해요.\n어린이는 어른과 함께해 주세요.\n카메라 영상은 이 휴대폰 안에서만 쓰고 보내지 않아요.', '알겠어요', '그만')) return; store.set('safe', true); }
+  if (!store.get('safe', false)) { if (!await ask('주변을 살펴 주세요', 'AR로 놀 때는 앉아서, 앞에 물건이나 사람이 없는 곳에서 해요.\n어린이는 어른과 함께해 주세요.\n카메라 영상은 이 기기 안에서만 쓰고 보내지 않아요.', '알겠어요', '그만')) return; store.set('safe', true); }
   show('play'); newGame(i); cube.visible = false; draw(); hint('카메라를 준비하고 있어요'); const id = ++ar.id, gone = () => ar.id !== id || screen !== 'play' || mode !== 'ar';
   const fail = async (title, text) => { closeCamera(); openLevels(); if (await ask(title, text, '3D로 놀기', '닫기')) { setMode('3d'); start(i); } };
-  try { await openCamera(); } catch (e) { return fail('카메라가 필요해요', e.name === 'NotFoundError' ? '이 기기에서 카메라를 찾지 못했어요.' : '카메라를 열 수 없어요. 크롬에서 이 페이지를 열고 카메라를 허용해 주세요.\nClaude 앱 안에서는 카메라가 열리지 않아요.'); }
+  try { await openCamera(); } catch (e) { return fail('카메라가 필요해요', e.name === 'NotFoundError' ? '이 기기에서 카메라를 찾지 못했어요.' : PAPER ? '카메라를 열 수 없어요. 노트북 크롬에서 이 파일을 열고, 주소창 옆에서 카메라를 허용해 주세요.\n태블릿은 파일이 아니라 https로 시작하는 주소로 열어야 해요.' : '카메라를 열 수 없어요. 크롬에서 이 페이지를 열고 카메라를 허용해 주세요.\nClaude 앱 안에서는 카메라가 열리지 않아요.'); }
   if (gone()) return closeCamera(); ar.preview = true;
   try { await loadEngine(p => { if (!gone()) hint(p < 99 ? `인식 엔진을 불러오고 있어요. ${p}%` : '큐브 무늬를 익히고 있어요'); }); } catch (e) { console.error(e); return fail('인식 엔진을 못 불러왔어요', '인터넷 연결을 확인하고 다시 해 주세요.\n(' + e.message + ')'); }
   if (gone()) return closeCamera(); ar.preview = false; ar.busy = false; ar.fresh = false; ar.lastT = performance.now(); ar.worker.postMessage({ type: 'lose' }); ar.on = true;

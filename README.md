@@ -10,6 +10,14 @@ python3 -m http.server 8000
 
 `http://localhost:8000`을 엽니다. 휴대폰에서 카메라를 쓰려면 HTTPS 주소가 필요합니다.
 
+## 종이 큐브 버전
+
+`paper-cube.html`은 파일 하나로 된 완성 게임입니다. 내려받아 노트북 크롬에서 두 번 눌러 열면, 인터넷이 없어도 웹캠으로 AR까지 됩니다. 휴대폰과 태블릿은 HTTPS 주소로 열어야 카메라가 켜집니다.
+
+큐브는 한 면 6cm 종이 정육면체이고, 면마다 4.6cm ArUco 무늬(`ARUCO_MIP_36h12`)가 있습니다. 번호는 위 0, 앞 1, 아래 2, 뒤 3, 왼쪽 4, 오른쪽 5이고, 뒤 면의 무늬는 위아래가 뒤집혀 있습니다. 누구나 쓸 수 있는 무늬라 머지큐브가 없어도 됩니다.
+
+소스를 고친 뒤에는 `node tools/build-paper.mjs`로 다시 묶습니다.
+
 ## 스타일
 
 단계 고르기 화면에서 두 가지 가운데 고릅니다.
@@ -29,15 +37,17 @@ python3 -m http.server 8000
 | --- | --- |
 | `js/geometry.js` | 자세 계산에 쓰는 수학 |
 | `js/tracker.js`, `js/worker.js` | 큐브 인식 |
+| `js/paper-tracker.js` | 종이 큐브 인식 |
 | `js/maze.js` | 미로 만들기와 구슬의 움직임 |
 | `js/app.js`, `app.css`, `index.html` | 화면 |
-| `vendor/` | OpenCV.js 4.10 (Apache-2.0, 필요한 기능만 SIMD로 빌드), three.js r188 (MIT) |
+| `vendor/` | OpenCV.js 4.10 (Apache-2.0, 필요한 기능만 SIMD로 빌드), three.js r188 (MIT), js-aruco2 2.0.0 (MIT) |
 | `tools/opencv_whitelist.py` | OpenCV.js를 다시 만들 때 쓰는 기능 목록. `emcmake python3 platforms/js/build_js.py out --build_wasm --simd --config opencv_whitelist.py --cmake_option="-DBUILD_LIST=core,imgproc,video,features2d,calib3d,flann,js"` (Emscripten 3.1.64) |
 
 ## 시험
 
 ```
 node test/maze.test.js
+node test/paper.test.js              # 종이 큐브. 뒤에 0~4를 붙이면 한 조건만
 node test/tracker.test.js            # 뒤에 0~3을 붙이면 한 조건만
 ```
 
