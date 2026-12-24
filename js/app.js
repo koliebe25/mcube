@@ -60,11 +60,12 @@ function buildBlock(m) {
 // ---------- 네온 스타일 ----------
 const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.25, '#ffffff80'); g.addColorStop(1, '#fff0'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 const steel = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(46, 40, 4, 64, 64, 66); g.addColorStop(0, '#ffffff'); g.addColorStop(0.22, '#e3e8ee'); g.addColorStop(0.6, '#8d97a5'); g.addColorStop(0.86, '#414b5b'); g.addColorStop(1, '#9fb4c8'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const fx = { time: { value: 0 }, px: { value: 1 }, hit: { value: new THREE.Vector3() }, age: { value: 9 }, kick: { value: 0 }, hitT: -1e9, on: true, slow: 0.016, frames: 0, dim: 1, pop(at) { this.hit.value.copy(at); this.hitT = performance.now(); } };
 const stone = glow => new THREE.ShaderMaterial({
-  uniforms: { glow: { value: new THREE.Color(glow) }, face: { value: new THREE.Vector3() }, floorAt: { value: 0.4 }, time: { value: 0 }, ball: { value: new THREE.Vector3(9, 9, 9) }, only: { value: 0 } },
+  uniforms: { glow: { value: new THREE.Color(glow) }, face: { value: new THREE.Vector3() }, floorAt: { value: 0.4 }, time: { value: 0 }, ball: { value: new THREE.Vector3(9, 9, 9) }, only: { value: 0 }, hit: fx.hit, age: fx.age },
   vertexShader: `attribute vec2 at; attribute vec2 size; attribute vec4 sides; attribute vec4 corners; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
     void main() { vAt = at; vSize = size; vSides = sides; vCorners = corners; vPos = position; vN = normal; vView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform vec3 glow; uniform vec3 face; uniform vec3 ball; uniform float floorAt; uniform float time; uniform float only; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
+  fragmentShader: `uniform vec3 glow; uniform vec3 face; uniform vec3 ball; uniform float floorAt; uniform float time; uniform float only; uniform vec3 hit; uniform float age; varying vec2 vAt; varying vec2 vSize; varying vec4 vSides; varying vec4 vCorners; varying vec3 vPos; varying vec3 vN; varying vec3 vView;
     float hash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
     void main() {
@@ -74,14 +75,16 @@ const stone = glow => new THREE.ShaderMaterial({
       vec3 p = vPos + 3.0; float n = noise(p * 14.0) * 0.6 + noise(p * 37.0) * 0.4, up = dot(vPos, vN), low = 1.0 - smoothstep(floorAt - 0.002, 0.499, up);
       // 빛의 흐름: 모서리를 따라 흐르는 물결 + 구슬에서 퍼져 나가는 파동
       float flow = pow(0.5 + 0.5 * sin(dot(vPos, vec3(7.0, 9.0, 8.0)) - time * 1.7 + 3.0 * noise(p * 3.0)), 5.0), away = length(vPos - ball), ring = fract(time * 0.28) * 1.9, wave = exp(-pow((away - ring) / 0.07, 2.0)) * (1.0 - ring / 1.9) * smoothstep(0.1, 0.45, ring);
-      float power = 0.8 + 0.9 * flow + 1.6 * wave;
+      // 별을 먹으면 그 자리에서 큐브 전체로 퍼지는 큰 물결
+      float gone = (length(vPos - hit) - age * 1.25) / 0.11, burst = age < 1.7 ? (exp(-gone * gone) + 0.35 * smoothstep(-5.0, 0.0, gone) * step(gone, 0.0)) * (1.0 - age / 1.7) : 0.0;
+      float power = 0.8 + 0.9 * flow + 1.6 * wave + 3.0 * burst;
       // 돌 속에 박힌 반짝이
       vec3 cell = floor(p * 26.0), q = fract(p * 26.0) - 0.5; float h = hash(cell + 0.37), spark = step(0.88, h) * smoothstep(0.30, 0.0, length(q - (vN * dot(q, vN)))) * pow(0.5 + 0.5 * sin(time * (1.5 + 3.0 * h) + h * 90.0), 6.0);
       float w = max(fwidth(d), 0.0008), line = 1.0 - smoothstep(0.0045, 0.0045 + 1.5 * w, d), halo = exp(-d / 0.010) * 0.42 + exp(-d / 0.035) * 0.11;
-      if (only > 0.5) { gl_FragColor = vec4(glow * ((1.0 - smoothstep(0.008, 0.016, d)) * power + spark * 0.9 + wave * 0.12), 1.0); return; }
+      if (only > 0.5) { gl_FragColor = vec4(glow * ((1.0 - smoothstep(0.008, 0.016, d)) * power + spark * 0.9 + wave * 0.12 + burst * 0.30), 1.0); return; }
       vec3 base = mix(vec3(0.006, 0.010, 0.030), vec3(0.030, 0.048, 0.115), n) * (0.45 + 0.8 * max(0.0, dot(vView, normalize(vec3(-0.35, 0.5, 0.8)))));
       base *= mix(1.0, 0.4, low); float on = step(0.9, dot(vN, face)); base += on * mix(glow * 0.030 + 0.008, glow * 0.012, low);
-      gl_FragColor = vec4(base + glow * (halo * power + spark * 2.4 + wave * (0.10 + 0.12 * n)) + mix(glow, vec3(1.0), clamp(0.45 + 0.35 * (power - 0.8), 0.0, 0.95)) * line * min(1.6, 0.75 + 0.4 * power), 1.0);
+      gl_FragColor = vec4(base + glow * (halo * power + spark * 2.4 + wave * (0.10 + 0.12 * n) + burst * (0.30 + 0.35 * n)) + mix(glow, vec3(1.0), clamp(0.45 + 0.35 * (power - 0.8), 0.0, 0.95)) * line * min(1.6, 0.75 + 0.4 * power), 1.0);
       #include <colorspace_fragment>
     }` });
 // 큐브를 잘게 나눠 길 자리를 비우고, 남은 겉면만 그린다. 꺾이는 모서리에 빛 표시를 남긴다.
@@ -104,13 +107,12 @@ function carvedGeometry(m) {
 function sparkles(count, place, color, size) {
   const g = new THREE.BufferGeometry(), pos = [], seed = []; for (let i = 0; i < count; i++) { pos.push(...place()); seed.push(Math.random()); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: fx.time, color: { value: new THREE.Color(color) }, size: { value: size }, px: fx.px },
-    vertexShader: `attribute float seed; uniform float time; uniform float size; uniform float px; varying float vA; void main() { vec3 p = position + 0.05 * sin(time * (0.3 + seed * 0.5) + seed * vec3(40.0, 70.0, 90.0)); vec4 v = modelViewMatrix * vec4(p, 1.0); vA = 0.12 + pow(0.5 + 0.5 * sin(time * (0.8 + 2.2 * seed) + seed * 50.0), 4.0); gl_Position = projectionMatrix * v; gl_PointSize = size * px * (0.35 + seed * seed) * (0.5 + 0.5 * vA) * projectionMatrix[1][1] / -v.z; }`,
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: fx.time, color: { value: new THREE.Color(color) }, size: { value: size }, px: fx.px, kick: fx.kick },
+    vertexShader: `attribute float seed; uniform float time; uniform float size; uniform float px; uniform float kick; varying float vA; void main() { vec3 p = position * (1.0 + 0.22 * kick) + 0.05 * sin(time * (0.3 + seed * 0.5) + seed * vec3(40.0, 70.0, 90.0)); vec4 v = modelViewMatrix * vec4(p, 1.0); vA = 0.12 + pow(0.5 + 0.5 * sin(time * (0.8 + 2.2 * seed) + seed * 50.0), 4.0); gl_Position = projectionMatrix * v; vA += kick * (0.3 + seed); gl_PointSize = size * px * (0.35 + seed * seed) * (0.5 + 0.5 * vA) * projectionMatrix[1][1] / -v.z; }`,
     fragmentShader: `uniform vec3 color; varying float vA; void main() { vec2 q = abs(gl_PointCoord - 0.5) * 2.0; float r = length(q), core = exp(-r * r * 26.0), ray = (exp(-q.x * 22.0) * exp(-q.y * 4.5) + exp(-q.y * 22.0) * exp(-q.x * 4.5)) * (1.0 - smoothstep(0.6, 1.0, r)); gl_FragColor = vec4((mix(color, vec3(1.0), core) * (core * 1.4 + ray * 0.8)) * vA, 0.0); }` }));
   m.frustumCulled = false; return m;
 }
 // 빛 번짐: 빛나는 부분만 작게 한 번 더 그려 흐리게 만든 뒤 화면에 더한다. 작은 그림이라 휴대폰에서도 가볍다
-const fx = { time: { value: 0 }, px: { value: 1 }, on: true, slow: 0, dim: 1 };
 const still = matchMedia('(prefers-reduced-motion:reduce)');
 const bloom = (() => {
   const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), src = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), a = [rt(), rt()], b = [rt(), rt()], cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), vs = 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -124,12 +126,11 @@ const bloom = (() => {
 })();
 const deep = new THREE.Group(); scene.add(deep); // 큐브 뒤 먼 우주의 별
 function draw() {
-  if (pieces?.stone) { if (!still.matches) fx.time.value = performance.now() / 1000 % 3600; pieces.stone.uniforms.time.value = fx.time.value; pieces.stone.uniforms.ball.value.copy(pieces.ball.position); deep.rotation.z = fx.time.value * 0.006; }
+  if (pieces?.stone) { if (!still.matches) { fx.time.value = performance.now() / 1000 % 3600; const a = fx.age.value = Math.min(9, (performance.now() - fx.hitT) / 1000); fx.kick.value = Math.min(1, a * 8) * Math.exp(-a * 2.2); } pieces.stone.uniforms.time.value = fx.time.value; pieces.stone.uniforms.ball.value.copy(pieces.ball.position); deep.rotation.z = fx.time.value * 0.006; }
   deep.visible = !!pieces?.stone && !body.classList.contains('ar'); gl.setRenderTarget(null); gl.render(scene, camera); if (pieces?.stone && fx.on && cube.visible) bloom.draw();
 }
 // 느린 휴대폰이면 선명도를 낮추고, 그래도 느리면 빛 번짐을 끈다
 function watchSpeed(dt) { if (look !== 'neon' || document.hidden) return; fx.slow = fx.slow * 0.97 + Math.min(dt, 0.1) * 0.03; if (++fx.frames > 90 && fx.slow > 0.038) { fx.frames = 0; fx.slow = 0.016; if (fx.dim > 0.6) { fx.dim = 0.6; layout(); } else fx.on = false; } }
-fx.frames = 0; fx.slow = 0.016;
 // 성운 배경 그림
 function paintSky(glow) {
   const c = $('sky'), W = c.width = Math.min(900, innerWidth), H = c.height = Math.round(W * innerHeight / innerWidth), x = c.getContext('2d'), col = new THREE.Color(glow), hsl = col.getHSL({}); x.fillStyle = '#03050f'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
@@ -161,9 +162,9 @@ function advance(pose, dt) { // 게임 시간을 dt만큼 진행
   pieces.shown = pieces.shown ? pieces.shown.lerp(to, 1 - Math.exp(-dt * 28)) : to; pieces.ball.position.copy(pieces.shown);
   if (b.hit) { tone(150 + 60 * b.hit, 0, 0.06, Math.min(0.1, b.hit * 0.12), 'sine'); b.hit = 0; }
   const near = c => b.f === g.m.face(c) && Math.hypot(b.x - g.m.center(c)[0], b.y - g.m.center(c)[1]) < 0.36 * g.m.size.pitch;
-  g.m.stars.forEach((c, i) => { pieces.stars[i].children[0].rotation[look === 'neon' ? 'z' : 'y'] += dt * 2.2; if (!g.got[i] && near(c)) { g.got[i] = true; pieces.stars[i].visible = false; hud(); tone(784); tone(1175, 0.09); navigator.vibrate?.(30); } });
+  g.m.stars.forEach((c, i) => { pieces.stars[i].children[0].rotation[look === 'neon' ? 'z' : 'y'] += dt * 2.2; if (!g.got[i] && near(c)) { g.got[i] = true; pieces.stars[i].visible = false; fx.pop(pieces.stars[i].position); hud(); tone(784); tone(1175, 0.09); navigator.vibrate?.(30); } });
   if (pieces.stone) { pieces.stone.uniforms.face.value.set(...G.FACES[b.f].n); pieces.halo.material.opacity = 0.75 + 0.25 * Math.sin(g.time * 4); }
-  if (near(g.m.goal)) win();
+  if (near(g.m.goal)) { fx.pop(pieces.ball.position); win(); }
 }
 async function win() {
   const g = game, n = g.got.filter(Boolean).length; g.done = true; [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.3)); navigator.vibrate?.([40, 60, 80]);
@@ -177,7 +178,7 @@ async function win() {
 const view = { w: 1, h: 1, ar: null };
 function layout() {
   const W = innerWidth, H = innerHeight, ar = body.classList.contains('ar') && view.ar; let w = W, h = H; if (ar) { const k = Math.max(W / ar[0], H / ar[1]); w = ar[0] * k; h = ar[1] * k; }
-  view.w = w; view.h = h; $('view').style.width = w + 'px'; $('view').style.height = h + 'px'; const dpr = Math.min(devicePixelRatio, 2) * fx.dim; gl.setPixelRatio(dpr); gl.setSize(w, h, false); fx.px.value = h * dpr / 2; bloom.size(w, h); if (!ar) view3D.fit();
+  view.w = w; view.h = h; $('view').style.width = w + 'px'; $('view').style.height = h + 'px'; const dpr = Math.min(devicePixelRatio, ar ? 1.5 : 2) * fx.dim; gl.setPixelRatio(dpr); gl.setSize(w, h, false); fx.px.value = h * dpr / 2; bloom.size(w, h); if (!ar) view3D.fit();
 }
 const setLens = fRatio => { camera.aspect = view.w / view.h; camera.fov = 2 * Math.atan(view.h / 2 / (fRatio * Math.max(view.w, view.h))) * 180 / Math.PI; camera.updateProjectionMatrix(); };
 addEventListener('resize', layout);
@@ -200,12 +201,12 @@ document.querySelectorAll('[data-roll]').forEach(b => { b.onpointerdown = e => {
 const keys = new Set(); addEventListener('keydown', e => { if (/^Arrow|^Key[QE]$/.test(e.code) && screen === 'play') { keys.add(e.code); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
 // ---------- AR 모드: 카메라와 추적기 ----------
-const video = Object.assign(document.createElement('video'), { playsInline: true, muted: true }), shots = [document.createElement('canvas'), document.createElement('canvas')], small = document.createElement('canvas'), camCtx = $('cam').getContext('2d'), smallCtx = small.getContext('2d', { willReadFrequently: true });
-const ar = { stream: null, worker: null, ready: null, busy: false, queued: null, pose: null, lastT: 0, seenT: 0, id: 0, on: false };
+const video = Object.assign(document.createElement('video'), { playsInline: true, muted: true }), shots = [document.createElement('canvas'), document.createElement('canvas')], small = globalThis.OffscreenCanvas ? new OffscreenCanvas(8, 8) : document.createElement('canvas'), camCtx = $('cam').getContext('2d'), smallCtx = small.getContext('2d', { alpha: false, willReadFrequently: !small.transferToImageBitmap });
+const ar = { stream: null, worker: null, ready: null, busy: false, fresh: false, frameT: 0, pose: null, lastT: 0, seenT: 0, id: 0, on: false };
 const faces = async () => { const r = await fetch('data/cube-faces.json'); if (!r.ok) throw new Error('큐브 무늬 파일이 없어요'); const d = await r.json(); return { S: d.S, faces: d.faces.map(s => Uint8Array.from(atob(s), c => c.charCodeAt(0))), fRatio: store.get('lens', null) }; };
 function loadEngine(tell) {
   ar.tell = tell; return ar.ready ||= (async () => {
-    const data = await faces(), names = ['vendor/opencv.js', 'js/geometry.js', 'js/tracker.js', 'js/worker.js'], parts = []; let got = 0; const total = 13.4e6;
+    const data = await faces(), names = ['vendor/opencv.js', 'js/geometry.js', 'js/tracker.js', 'js/worker.js'], parts = []; let got = 0; const total = 4.86e6;
     for (const n of names) { const r = await fetch(n); if (!r.ok) throw new Error(n + ' ' + r.status); const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; ar.tell(Math.min(99, Math.round(100 * got / total))); } parts.push('\n;\n'); }
     ar.worker = new Worker(URL.createObjectURL(new Blob(parts, { type: 'text/javascript' })));
     await new Promise((ok, no) => { ar.worker.onerror = e => no(new Error(e.message || 'worker')); ar.worker.onmessage = ({ data: m }) => { if (m.type === 'ready') ar.worker.postMessage({ type: 'faces', data }); else if (m.type === 'faces') m.ok ? ok() : no(new Error('faces')); else if (m.type === 'fail') no(new Error(m.error)); }; setTimeout(() => no(new Error('timeout')), 60000); });
@@ -215,24 +216,39 @@ function loadEngine(tell) {
 async function openCamera() {
   if (ar.stream?.active) return;
   ar.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-  video.srcObject = ar.stream; await video.play(); if (!video.videoWidth) await new Promise(r => { video.onloadedmetadata = r; }); sizeCamera(); ar.lock = await navigator.wakeLock?.request('screen').catch(() => null);
+  video.srcObject = ar.stream; await video.play(); if (!video.videoWidth) await new Promise(r => { video.onloadedmetadata = r; }); sizeCamera(); watchCamera(ar.stream); ar.lock = await navigator.wakeLock?.request('screen').catch(() => null);
 }
-function sizeCamera() { const w = video.videoWidth, h = video.videoHeight; if (view.ar && view.ar[0] === w && view.ar[1] === h) return; view.ar = [w, h]; for (const c of [...shots, $('cam')]) { c.width = w; c.height = h; } const k = Math.min(1, 640 / Math.max(w, h)); small.width = Math.round(w * k); small.height = Math.round(h * k); ar.queued = null; layout(); }
-function closeCamera() { ar.on = false; ar.stream?.getTracks().forEach(t => t.stop()); ar.stream = null; ar.pose = null; ar.queued = null; ar.lock?.release?.(); ar.lock = null; }
-// 추적기가 한 장을 계산하는 동안 다음 장을 미리 준비해 둔다
-function grab() { const shot = shots.find(c => c !== ar.sent); shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height); smallCtx.drawImage(shot, 0, 0, small.width, small.height); return { shot, buf: smallCtx.getImageData(0, 0, small.width, small.height).data.buffer, t: performance.now() }; }
-function send(q) { ar.busy = true; ar.sent = q.shot; ar.sentT = q.t; ar.worker.postMessage({ type: 'frame', id: ar.id, buf: q.buf, w: small.width, h: small.height }, [q.buf]); }
+function sizeCamera() { const w = video.videoWidth, h = video.videoHeight; if (view.ar && view.ar[0] === w && view.ar[1] === h) return; view.ar = [w, h]; for (const c of [...shots, $('cam')]) { c.width = w; c.height = h; } const k = Math.min(1, 640 / Math.max(w, h)); small.width = Math.round(w * k); small.height = Math.round(h * k); layout(); }
+function closeCamera() { ar.on = false; ar.stream?.getTracks().forEach(t => t.stop()); ar.stream = null; ar.pose = null; ar.lock?.release?.(); ar.lock = null; }
+// 늘 가장 새로 찍힌 장면만 보낸다. 줄을 세우지 않으므로 화면이 뒤처지지 않는다
+function send() {
+  const shot = shots.find(c => c !== ar.sent); shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height); ar.fresh = false; ar.busy = true; ar.sent = shot; ar.sentT = ar.frameT;
+  ar.extraT = ar.frameT; post('frame', shot);
+}
+function post(type, picture) {
+  const m = { type, id: ar.id, w: small.width, h: small.height }; smallCtx.drawImage(picture, 0, 0, small.width, small.height);
+  if (small.transferToImageBitmap) { m.image = small.transferToImageBitmap(); ar.worker.postMessage(m, [m.image]); } // 사진을 숫자로 바꾸는 일도 워커에 맡긴다
+  else { m.buf = smallCtx.getImageData(0, 0, small.width, small.height).data.buffer; ar.worker.postMessage(m, [m.buf]); }
+}
+function onFrame() { // 카메라가 새 장면을 찍을 때마다
+  const now = performance.now(); ar.camFps = (ar.camFps || 30) * 0.95 + 50 / Math.max(5, now - ar.frameT); ar.frameT = now; ar.fresh = true; sizeCamera();
+  if (ar.preview || (ar.on && !ar.pose)) camCtx.drawImage(video, 0, 0, view.ar[0], view.ar[1]); // 큐브를 찾는 동안에는 카메라 화면을 그대로 보여 준다
+  if (ar.on && !ar.busy) send();
+  else if (ar.on && !ar.pose && now - ar.extraT > 90) { ar.extraT = now; post('extra', video); } // 처음 찾는 데는 시간이 걸리므로, 그사이 장면도 보내 두면 찾자마자 지금 위치까지 따라잡는다
+}
+function watchCamera(stream) { if (!video.requestVideoFrameCallback) return; const next = () => { if (ar.stream !== stream) return; video.requestVideoFrameCallback(next); onFrame(); }; video.requestVideoFrameCallback(next); }
 function onWorker({ data: m }) {
   if (m.type !== 'pose') return; ar.busy = false; if (m.error) console.warn('tracker', m.error); if (m.id !== ar.id || !ar.on) return;
-  const shot = ar.sent, dt = Math.min(0.1, Math.max(0.001, (ar.sentT - ar.lastT) / 1000)), now = ar.lastT = ar.sentT; ar.info = m; ar.fps = (ar.fps || 15) * 0.9 + 0.1 / Math.max(dt, 0.01);
-  camCtx.drawImage(shot, 0, 0); setLens(m.fRatio); if (ar.queued) { const q = ar.queued; ar.queued = null; send(q); }
+  const shot = ar.sent, dt = Math.min(0.1, Math.max(0.001, (ar.sentT - ar.lastT) / 1000)), now = ar.lastT = ar.sentT, shown = performance.now(); ar.delay = (ar.delay || 50) * 0.9 + 0.1 * (shown - now); ar.info = m; ar.fps = (ar.fps || 15) * 0.9 + 0.1 / Math.max(dt, 0.01);
+  if (m.pose && !m.found || ar.pose) camCtx.drawImage(shot, 0, 0); setLens(m.fRatio); if (ar.fresh) send();
+  if (m.found) { hint(''); return; } // 처음 찾은 장면은 이미 지나간 것이라, 바로 다음 장면부터 붙인다
   if (m.pose) { // 인식 결과와 같은 순간의 사진을 배경으로 써서 큐브가 밀려 보이지 않게 한다
     const o = ar.pose, d = o ? G.rotAngle(o.R, m.pose.R) * 12 + Math.hypot(...m.pose.t.map((v, i) => v - o.t[i])) * 12 : 9, a = Math.min(1, 0.5 + d);
     ar.pose = o && a < 1 ? { t: o.t.map((v, i) => v + a * (m.pose.t[i] - v)), R: G.orthonormalize(o.R.map((v, i) => v + a * (m.pose.R[i] - v))) } : m.pose; ar.seenT = now;
     if (m.fKnown && !ar.lensSaved) { ar.lensSaved = true; store.set('lens', m.fRatio); }
   } else if (now - ar.seenT > 250) ar.pose = null;
   cube.visible = !!ar.pose; if (ar.pose) setPose(ar.pose); if (m.pose && $('sheet').hidden) advance(ar.pose, dt);
-  hint(ar.pose ? ballHint(ar.pose) : '머지큐브를 화면 가운데에 비춰 주세요'); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장`; draw();
+  hint(ar.pose ? ballHint(ar.pose) : '머지큐브를 화면 가운데에 비춰 주세요'); $('fps').hidden = false; $('fps').textContent = `초당 ${Math.round(ar.fps)}장 (카메라 ${Math.round(ar.camFps)}장) · 반응 ${(ar.delay / 1000).toFixed(2)}초`; draw();
 }
 const ballHint = pose => game && !game.done && G.facing(pose, game.ball.f) < 0.12 ? '구슬은 다른 면에 있어요. 큐브를 돌려 보세요' : '';
 
@@ -243,7 +259,7 @@ async function startAR(i) {
   try { await openCamera(); } catch (e) { return fail('카메라가 필요해요', e.name === 'NotFoundError' ? '이 기기에서 카메라를 찾지 못했어요.' : '카메라를 열 수 없어요. 크롬에서 이 페이지를 열고 카메라를 허용해 주세요.\nClaude 앱 안에서는 카메라가 열리지 않아요.'); }
   if (gone()) return closeCamera(); ar.preview = true;
   try { await loadEngine(p => { if (!gone()) hint(p < 99 ? `인식 엔진을 불러오고 있어요. ${p}%` : '큐브 무늬를 익히고 있어요'); }); } catch (e) { console.error(e); return fail('인식 엔진을 못 불러왔어요', '인터넷 연결을 확인하고 다시 해 주세요.\n(' + e.message + ')'); }
-  if (gone()) return closeCamera(); ar.preview = false; ar.busy = false; ar.queued = null; ar.lastT = performance.now(); ar.worker.postMessage({ type: 'lose' }); ar.on = true;
+  if (gone()) return closeCamera(); ar.preview = false; ar.busy = false; ar.fresh = false; ar.lastT = performance.now(); ar.worker.postMessage({ type: 'lose' }); ar.on = true;
 }
 
 // ---------- 흐름 ----------
@@ -266,8 +282,7 @@ let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop); watchSpeed((now - last) / 1000); const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
   if (body.classList.contains('ar')) {
-    if (!ar.stream || video.readyState < 2) return; sizeCamera();
-    if (ar.preview) camCtx.drawImage(video, 0, 0, view.ar[0], view.ar[1]); else if (ar.on && !ar.busy) send(grab()); else if (ar.on && !ar.queued) ar.queued = grab();
+    if (ar.stream && video.readyState > 1 && !video.requestVideoFrameCallback && video.currentTime !== ar.at) { ar.at = video.currentTime; onFrame(); }
     return;
   }
   if (screen === 'levels') return;
@@ -275,5 +290,5 @@ function loop(now) {
   else if ($('sheet').hidden) { const k = c => keys.has(c) ? 1 : 0, s = dt * 1.9; view3D.turn([s * (k('ArrowDown') - k('ArrowUp')), s * (k('ArrowLeft') - k('ArrowRight')), s * (k('KeyE') - k('KeyQ') + view3D.roll)]); advance(view3D, dt); hint(ballHint(view3D) || (game && game.time < 5 && level === 0 ? '큐브를 밀어서 돌리고, 아래 단추로 기울여요' : '')); }
   setPose(view3D); draw();
 }
-globalThis.__cube = { ar, view3D, get game() { return game; }, get screen() { return screen; } }; // 자동 시험에서 상태를 읽는 용도
+globalThis.__cube = { ar, fx, view3D, get game() { return game; }, get screen() { return screen; } }; // 자동 시험에서 상태를 읽는 용도
 setLook(look); goHome(); requestAnimationFrame(loop);

@@ -4,11 +4,12 @@
   class CubeTracker {
     constructor(cv) {
       this.cv = cv;
-      this.orbFace = new cv.ORB(400, 1.3, 3, 12, 0, 2, cv.ORB_HARRIS_SCORE, 24, 7);
-      this.orbFull = new cv.ORB(420, 1.25, 7, 16, 0, 2, cv.ORB_HARRIS_SCORE, 31, 9);
-      this.orbView = new cv.ORB(170, 1.25, 5, 12, 0, 2, cv.ORB_HARRIS_SCORE, 31, 9);
+      const orb = (n, scale, levels, edge, patch, fast) => { const o = new cv.ORB(n, scale, levels, edge, 0, 2); o.setPatchSize(patch); o.setFastThreshold(fast); return o; };
+      this.orbFace = orb(400, 1.3, 3, 12, 24, 7);
+      this.orbFull = orb(420, 1.25, 7, 16, 31, 9);
+      this.orbView = orb(170, 1.25, 5, 12, 31, 9);
       this.matcher = new cv.BFMatcher(cv.NORM_HAMMING, false);
-      this.none = new cv.Mat();
+      this.none = new cv.Mat(); this.quick = new cv.TermCriteria(3, 10, 0.05); this.exact = new cv.TermCriteria(3, 14, 0.03);
       this.gray = new cv.Mat(); this.prev = new cv.Mat();
       this.faces = new Array(NAMES).fill(null); this.fRatio = 0.78; this.fKnown = false; this.keys = []; this.lose();
     }
@@ -81,7 +82,7 @@
           if (a.distance < 0.85 * rival) { src.push(x / S, y / S); dst.push(cur.xy[2 * a.queryIdx], cur.xy[2 * a.queryIdx + 1]); } } p.delete(); }
         mm.delete(); if (src.length < 16) continue;
         const A = cv.matFromArray(src.length / 2, 1, cv.CV_32FC2, src), B = cv.matFromArray(src.length / 2, 1, cv.CV_32FC2, dst), mk = new cv.Mat();
-        const H = cv.findHomography(A, B, cv.RANSAC, 5, mk), inl = H.empty() ? 0 : cv.countNonZero(mk);
+        const H = cv.findHomography(A, B, cv.RANSAC, 5, mk, 350, 0.99), inl = H.empty() ? 0 : cv.countNonZero(mk);
         if (inl >= 7) {
           const obj = [], img = []; for (let k = 0; k < mk.rows; k++) if (mk.data[k]) { obj.push(...G.facePoint(i, src[2 * k], src[2 * k + 1])); img.push(dst[2 * k], dst[2 * k + 1]); }
           const p0 = G.poseFromHomography(Array.from(H.data64F), i, f, cx, cy);
@@ -97,10 +98,14 @@
     // ---- 움직임 예측 (이전 프레임의 점을 따라감) ----
     flow() {
       const { cv, pts } = this; if (!pts || pts.img.length < 16 || this.prev.empty() || this.prev.cols !== this.gray.cols || this.prev.rows !== this.gray.rows) return this.pose;
-      const a = cv.matFromArray(pts.img.length / 2, 1, cv.CV_32FC2, pts.img), b = new cv.Mat(), st = new cv.Mat(), er = new cv.Mat();
-      cv.calcOpticalFlowPyrLK(this.prev, this.gray, a, b, st, er, new cv.Size(21, 21), 3);
-      const obj = [], img = []; for (let i = 0; i < st.rows; i++) if (st.data[i]) { obj.push(pts.obj[3 * i], pts.obj[3 * i + 1], pts.obj[3 * i + 2]); img.push(b.data32F[2 * i], b.data32F[2 * i + 1]); }
-      a.delete(); b.delete(); st.delete(); er.delete();
+      // 큐브 둘레만 반으로 줄여서 본다. 정밀한 맞춤은 align이 하므로 여기서는 빠르기가 먼저다
+      let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < pts.img.length; i += 2) { x0 = Math.min(x0, pts.img[i]); x1 = Math.max(x1, pts.img[i]); y0 = Math.min(y0, pts.img[i + 1]); y1 = Math.max(y1, pts.img[i + 1]); }
+      const m = 72; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(this.w, Math.ceil(x1 + m)); y1 = Math.min(this.h, Math.ceil(y1 + m));
+      const box = new cv.Rect(x0, y0, (x1 - x0) & ~1, (y1 - y0) & ~1), size = new cv.Size(box.width / 2, box.height / 2), half = img => { const r = img.roi(box), o = new cv.Mat(); cv.resize(r, o, size, 0, 0, cv.INTER_AREA); r.delete(); return o; };
+      const was = half(this.prev), now = half(this.gray), a = cv.matFromArray(pts.img.length / 2, 1, cv.CV_32FC2, Array.from(pts.img, (v, i) => (v - (i & 1 ? y0 : x0) - 0.5) / 2)), b = new cv.Mat(), st = new cv.Mat(), er = new cv.Mat();
+      cv.calcOpticalFlowPyrLK(was, now, a, b, st, er, new cv.Size(15, 15), 3, this.quick);
+      const obj = [], img = []; for (let i = 0; i < st.rows; i++) if (st.data[i]) { obj.push(pts.obj[3 * i], pts.obj[3 * i + 1], pts.obj[3 * i + 2]); img.push(b.data32F[2 * i] * 2 + x0 + 0.5, b.data32F[2 * i + 1] * 2 + y0 + 0.5); }
+      [a, b, st, er, was, now].forEach(m => m.delete());
       if (img.length < 16) return this.pose;
       const p = G.refinePose(this.pose, obj, img, this.f, this.cx, this.cy, 10, 20, 2);
       return p && p.t[2] > 0.5 && G.reproj(p, obj, img, this.f, this.cx, this.cy, 4).inl.length > 0.4 * img.length / 2 ? p : this.pose;
@@ -131,7 +136,7 @@
         const h = M.data64F; for (const [x, y] of F.pts) { const z = h[6] * x + h[7] * y + h[8]; at.push((h[0] * x + h[1] * y + h[2]) / z, (h[3] * x + h[4] * y + h[5]) / z); obj.push(...G.facePoint(i, x / S, y / S)); owner.push(i); }
         [d, M, lit, w, mk, poly].forEach(m => m.delete());
       }
-      const a = cv.matFromArray(at.length / 2, 1, cv.CV_32FC2, at), b = new cv.Mat(), st = new cv.Mat(), er = new cv.Mat(); cv.calcOpticalFlowPyrLK(made, real, a, b, st, er, new cv.Size(19, 19), 2);
+      const a = cv.matFromArray(at.length / 2, 1, cv.CV_32FC2, at), b = new cv.Mat(), st = new cv.Mat(), er = new cv.Mat(); cv.calcOpticalFlowPyrLK(made, real, a, b, st, er, new cv.Size(19, 19), 2, this.exact);
       const o = [], im = [], ow = []; for (let i = 0; i < st.rows; i++) { const x = b.data32F[2 * i], y = b.data32F[2 * i + 1]; if (st.data[i] && x > 2 && y > 2 && x < W - 2 && y < H - 2) { o.push(obj[3 * i], obj[3 * i + 1], obj[3 * i + 2]); im.push(x + x0, y + y0); ow.push(owner[i]); } }
       [src, real, made, a, b, st, er].forEach(m => m.delete()); return { obj: o, img: im, owner: ow };
     }
@@ -166,17 +171,17 @@ const strong = r.per.filter((n, i) => n >= 14 && G.facing(r.pose, i) > 0.38); if
       const l = c[(best - 0.05).toFixed(2)], u = c[(best + 0.05).toFixed(2)]; if (l && u) best += 0.025 * (l - u) / (l + u - 2 * bc);
       const k = best / this.fRatio; this.fRatio = best; this.f = best * L; this.pose.t = [this.pose.t[0], this.pose.t[1], this.pose.t[2] * k]; this.keys = []; this.fKnown = ++this.rounds >= 3; // 세 번 다시 재서 확정한다
     }
-    process(rgba, w, h) {
+    process(rgba, w, h, follow) { // follow: 이미 찾은 큐브를 따라가기만 하고 새로 찾지는 않는다
       this.load(rgba, w, h);
       if (!this.faces.some(Boolean)) return this.result(null);
-      let r = null; const before = this.pose;
+      let r = null; const before = this.pose; this.found = false;
       if (this.pose) {
         r = this.fit(this.flow());
         if (!r && this.vel) r = this.fit({ R: G.mulM(this.vel.R, this.pose.R), t: G.add(this.pose.t, this.vel.t) }); // 하던 움직임을 계속했다고 보고 다시
         if (!r && ++this.misses > 1) this.lose();
       }
-      if (!r && !this.pose) {
-        r = this.detect();
+      if (!r && !this.pose && !follow) {
+        r = this.detect(); this.found = !!r;
         if (!r && !this.rounds && !this.fKnown) this.fRatio = LENSES[(LENSES.indexOf(this.fRatio) + 1) % LENSES.length]; // 못 찾으면 다른 화각으로도 찾아본다
       }
       if (r) {
@@ -186,7 +191,7 @@ const strong = r.per.filter((n, i) => n >= 14 && G.facing(r.pose, i) > 0.38); if
       }
       return this.result(r);
     }
-    result(r) { return { pose: r && this.pose, fRatio: this.fRatio, fKnown: this.fKnown, inliers: r ? r.n : 0, rms: r ? r.rms : 0, score: r ? r.score : 0 }; }
+    result(r) { return { pose: r && this.pose, fRatio: this.fRatio, fKnown: this.fKnown, inliers: r ? r.n : 0, rms: r ? r.rms : 0, score: r ? r.score : 0, found: !!r && this.found }; }
   }
   root.CubeTracker = CubeTracker;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -31,7 +31,8 @@ python3 -m http.server 8000
 | `js/tracker.js`, `js/worker.js` | 큐브 인식 |
 | `js/maze.js` | 미로 만들기와 구슬의 움직임 |
 | `js/app.js`, `app.css`, `index.html` | 화면 |
-| `vendor/` | OpenCV.js 5.0 (Apache-2.0), three.js r188 (MIT) |
+| `vendor/` | OpenCV.js 4.10 (Apache-2.0, 필요한 기능만 SIMD로 빌드), three.js r188 (MIT) |
+| `tools/opencv_whitelist.py` | OpenCV.js를 다시 만들 때 쓰는 기능 목록. `emcmake python3 platforms/js/build_js.py out --build_wasm --simd --config opencv_whitelist.py --cmake_option="-DBUILD_LIST=core,imgproc,video,features2d,calib3d,flann,js"` (Emscripten 3.1.64) |
 
 ## 시험
 
