@@ -40,3 +40,5 @@ header{display:flex;align-items:center;gap:8px}header strong{font-weight:400;fle
 [data-style=neon] #goAR,[data-style=neon] #sheetA,[data-style=neon] .seg [aria-pressed=true]{background:var(--glow);color:#06101f}
 [data-style=neon] .seg{background:var(--panel)}[data-style=neon] .seg button{box-shadow:none}[data-style=neon] .seg [aria-pressed=false]{background:none}
 [data-style=neon] #sheet .alt{background:#1c2a52}[data-style=neon] #list button{color:#cfe0f5}[data-style=neon] #list b{color:var(--glow)}[data-style=neon] #sheet{background:#040814c7}[data-style=neon] button:focus-visible{outline-color:#fff}
+
+#view.mirror{scale:-1 1}#flip{position:fixed;right:16px;bottom:calc(12px + env(safe-area-inset-bottom))}

@@ -1,7 +1,8 @@
-// 추적기를 화면과 따로 돌리는 워커. 앞에 opencv.js, geometry.js, tracker.js가 이어 붙은 채로 실행된다.
+// 추적기를 화면과 따로 돌리는 워커. 앞에 인식 엔진이 이어 붙은 채로 실행된다.
+// 머지큐브: opencv.js, geometry.js, tracker.js / 종이 큐브: js-aruco2, geometry.js, paper-tracker.js
 (async () => {
-  let cv = self.cv; if (cv && cv.then) cv = await cv; if (!cv.Mat) await new Promise(r => { cv.onRuntimeInitialized = r; });
-  const tr = new self.CubeTracker(cv);
+  let cv = self.cv; if (cv && cv.then) cv = await cv; if (cv && !cv.Mat) await new Promise(r => { cv.onRuntimeInitialized = r; });
+  const tr = self.PaperTracker ? new self.PaperTracker() : new self.CubeTracker(cv);
   let canvas, ctx; // 사진을 받아 숫자로 읽는 곳
   const pixels = m => { if (m.buf) return new Uint8ClampedArray(m.buf); if (!canvas || canvas.width !== m.w || canvas.height !== m.h) { canvas = new OffscreenCanvas(m.w, m.h); ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true }); } ctx.drawImage(m.image, 0, 0); m.image.close(); return ctx.getImageData(0, 0, m.w, m.h).data; };
   self.onmessage = e => {
