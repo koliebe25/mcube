@@ -1,23 +1,13 @@
-// 시험용 가상 큐브: 머지큐브와 비슷한 밀도의 무늬를 직접 그려 만든다 (실제 머지큐브 그림은 쓰지 않는다).
+// 시험용 가상 큐브 영상을 만든다.
 const T = 400;
 function rng(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function texture(cv, seed) {
-  const r = rng(seed * 977 + 5), m = new cv.Mat(T, T, cv.CV_8UC1, new cv.Scalar(38)), c = () => new cv.Scalar(150 + r() * 50);
-  const p = () => new cv.Point(Math.floor(r() * T), Math.floor(r() * T));
-  for (let i = 0; i < 70; i++) { const a = p(), h = r() < .5, l = 15 + r() * 60; cv.line(m, a, new cv.Point(a.x + (h ? l : 0), a.y + (h ? 0 : l)), c(), 3 + Math.floor(r() * 5)); }
-  for (let i = 0; i < 70; i++) cv.circle(m, p(), 3 + Math.floor(r() * 8), c(), r() < .5 ? -1 : 3);
-  for (let i = 0; i < 25; i++) { const a = p(); cv.line(m, a, new cv.Point(a.x + 30 * (r() - .5) * 2, a.y + 30 * (r() - .5) * 2), c(), 4); }
-  cv.circle(m, new cv.Point(200, 200), 45, new cv.Scalar(180), 9);
-  cv.rectangle(m, new cv.Point(4, 4), new cv.Point(T - 4, T - 4), new cv.Scalar(170), 6);
-  return m;
-}
-// 실제 큐브 무늬 파일(data/cube-faces.json, 저장소에는 없음)이 있으면 그것을, 없으면 그린 무늬를 쓴다
-function loadFaces(cv) {
-  try { const d = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../data/cube-faces.json'))); return { S: 224, faces: d.faces.map(f => new Uint8Array(Buffer.from(f, 'base64'))) }; } catch { /* 아래에서 만든다 */ }
-  return { S: 224, faces: [1, 2, 3, 4, 5, 6].map(s => { const t = texture(cv, s), o = new cv.Mat(); cv.resize(t, o, new cv.Size(224, 224), 0, 0, cv.INTER_AREA); const p = new Uint8Array(o.data); t.delete(); o.delete(); return p; }) };
+// 큐브 무늬 파일(data/cube-faces.json, 저장소에는 없음)을 읽는다. 없으면 null
+function loadFaces() {
+  const p = require('path').join(__dirname, '../data/cube-faces.json'), fs = require('fs'); if (!fs.existsSync(p)) return null;
+  return { S: 224, faces: JSON.parse(fs.readFileSync(p)).faces.map(f => new Uint8Array(Buffer.from(f, 'base64'))) };
 }
 function makeScene(cv, w, h, fRatio, opt = {}) {
-  const G = globalThis.Geo, f = fRatio * Math.max(w, h), tex = loadFaces(cv).faces.map(p => { const a = cv.matFromArray(224, 224, cv.CV_8UC1, p), b = new cv.Mat(); cv.resize(a, b, new cv.Size(T, T), 0, 0, cv.INTER_CUBIC); b.convertTo(b, -1, 0.62, 30); a.delete(); return b; }), r = rng(42);
+  const G = globalThis.Geo, f = fRatio * Math.max(w, h), tex = loadFaces().faces.map(p => { const a = cv.matFromArray(224, 224, cv.CV_8UC1, p), b = new cv.Mat(); cv.resize(a, b, new cv.Size(T, T), 0, 0, cv.INTER_CUBIC); b.convertTo(b, -1, 0.62, 30); a.delete(); return b; }), r = rng(42);
   const bg = new cv.Mat(h, w, cv.CV_8UC1, new cv.Scalar(120));
   for (let i = 0; i < 60; i++) cv.rectangle(bg, new cv.Point(r() * w, r() * h), new cv.Point(r() * w, r() * h), new cv.Scalar(r() * 255), r() < .3 ? -1 : 2);
   cv.GaussianBlur(bg, bg, new cv.Size(5, 5), 0);
