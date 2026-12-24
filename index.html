@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>데굴데굴 큐브</title>
+<meta name="claude:search" content="휴대폰 카메라로 무늬 큐브를 비추면 여섯 면이 이어진 입체 미로로 바뀌는 AR 구슬 게임. 큐브를 기울여 구슬을 굴리고 별 3개를 모아 도착점에 넣는다. 큐브 없이 화면에서 돌리는 3D 모드도 있다. An AR marble maze on a cube, played in the browser.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffc531">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-screen="home">
+<div id="view"><canvas id="cam"></canvas><canvas id="gl"></canvas><svg id="pick" hidden><polygon></polygon></svg></div>
+<canvas id="loupe" width="132" height="132" hidden></canvas>
+
+<main id="home" class="screen">
+  <h1>데굴데굴 큐브</h1>
+  <p>큐브를 기울여 구슬을 굴리고, 별 3개를 모아 깃발까지 가요.</p>
+  <div class="row"><button id="goAR" class="big">큐브로 놀기 (AR)</button><button id="go3D" class="big alt">화면으로 놀기 (3D)</button></div>
+</main>
+
+<section id="levels" class="screen">
+  <header><button class="back" data-to="home">처음</button><h2>단계 고르기</h2></header>
+  <div class="seg" role="group" aria-label="놀이 방법"><button data-mode="3d">3D 화면</button><button data-mode="ar">AR 큐브</button></div>
+  <ol id="list"></ol>
+  <button id="rescan" class="link">큐브 다시 등록하기</button>
+</section>
+
+<section id="play" class="screen">
+  <header><button class="back" data-to="levels">단계</button><strong id="name"></strong><span id="stars" aria-live="polite"></span><button id="mute">소리 켬</button><button id="retry">다시</button></header>
+  <p id="hint" class="pill" role="status" hidden></p>
+  <div id="roll"><button data-roll="-1" aria-label="왼쪽으로 기울이기">⟲</button><button data-roll="1" aria-label="오른쪽으로 기울이기">⟳</button></div>
+</section>
+
+<section id="setup" class="screen">
+  <header><button class="back" data-to="levels">그만</button><strong id="setupTitle">큐브 등록</strong></header>
+  <div id="guide" hidden></div>
+  <div id="dock"><p id="say" role="status"></p><div id="dots" hidden></div><div class="row"><button id="act2" class="alt" hidden></button><button id="act1" hidden></button></div></div>
+</section>
+
+<div id="sheet" hidden><div role="dialog" aria-modal="true" aria-labelledby="sheetT"><h2 id="sheetT"></h2><p id="sheetP"></p><div class="row"><button id="sheetB" class="alt"></button><button id="sheetA"></button></div></div></div>
+<script src="js/geometry.js"></script>
+<script src="js/maze.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
